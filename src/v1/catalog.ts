@@ -17,13 +17,18 @@ export function catLabel(id: string): string {
 export const MAIN_CATEGORIES = ["convenience", "cafe", "transport", "mobile", "onlineShopping", "mart", "dining", "gas"];
 
 /**
- * 발급 대상이 정해진 카드(군 장병, 정부 바우처, 청소년·선불)는 '새 카드까지 포함' 추천에서 뺍니다.
- * 이미 가진 카드는 그대로 계산합니다(검증 결과 문서의 비교 실험과 같은 기준).
+ * 특수상황 카드(2026-11-29 사용자 결정으로 규칙 하나로 정리).
+ * 발급 대상이 정해진 카드는 '새 카드 추천'에 넣지 않는다: 새 카드 후보, '꼭 넣을 카드', 카드 비교의 '넣어서 지갑 다시 짜기'.
+ * 사용자가 '내 카드'로 직접 담으면 그 카드는 그대로 계산한다(실제로 가진 카드이므로).
+ * 전체 카드 목록·카드 상세에는 그대로 보인다.
+ *  - 군 장병(나라사랑), 정부 바우처(국민행복·아이행복·지역화폐), 청소년·키즈, 선불, 학생증, 외국인 전용,
+ *    개인사업자 전용, 서민금융(햇살론), 모임통장 카드, 경차·하이패스 전용, 거주 지역·기존 회원 한정
  */
 // 2026-11-03: 경차 보유자 전용(유류세 환급)·하이패스 전용 카드도 뺀다. 일반 사용자에게 추천되면 받을 수 없는 혜택이 커 보인다
-const RESTRICTED = /(나라사랑|국민행복|청소년|틴즈|Teens|TEENS|틴업|선불|키즈|아이행복|바우처|학생증|외국인|개인사업자|경차전용|경차사랑|하이패스)/;
-/** 이름으로는 안 걸리는 대상 한정 카드(추천 엔진 비교 실험의 제외 목록 + 10대 카드) */
-const RESTRICTED_IDS = new Set([
+// 청소년: '\bteens?\b'라서 'My TeenS'·'Hi teen'은 걸리고 'SEVENTEEN'(위버스 카드)은 안 걸린다
+const SPECIAL = /(나라사랑|국민행복|아이행복|청소년|틴즈|틴업|\bteens?\b|선불|키즈|\bkids?\b|바우처|학생증|외국인|개인사업자|경차전용|경차사랑|하이패스)/i;
+/** 이름으로는 안 걸리는 특수상황 카드. 모두 원문 발급 대상 문구로 확인 */
+const SPECIAL_IDS = new Set([
   2934, // 하나 나라사랑카드(병역 의무자)
   712, // 신한 국민행복(정부 바우처)
   713, // 신한 국민행복 체크(정부 바우처)
@@ -33,7 +38,7 @@ const RESTRICTED_IDS = new Set([
   2889, // 신한카드 처음 체크(냐한남자)(10대)
   3019, // zgm 스스로카드(미성년 자녀)
   1202, // 부산 동백전 체크(부산 가맹점 한정)
-  // 2026-10-07 전수검사: 원문 발급 대상 문구로 확인(이름으로는 안 걸림)
+  // 2026-10-07 전수검사
   2060, // 롯데체크카드(만 12~18세)
   2639, // 카드의정석 DON CHECK(만 12~18세)
   2665, // 폼 체크카드(만 12~18세)
@@ -41,33 +46,34 @@ const RESTRICTED_IDS = new Set([
   546, // 다둥이 행복카드(서울 거주 2자녀 이상)
   2756, // the Purple(기존 the Purple 회원 전용)
   2668, // 탐나는전 체크카드(제주 지역화폐)
-  // 2026-11-07 최종 실험 점검: 원문 발급 대상 문구로 확인한 10대 전용
+  // 2026-11-07 최종 실험 점검: 10대 전용
   679, // 샘 쏘영 체크카드(만 12~18세)
   680, // 쏘영 체크카드(만 12~18세)
   686, // 카카오뱅크 mini카드(mini 보유자, 만 14~18세)
+  // 2026-11-29 새 카드 후보 1,107장 원문 발급 대상 전수 확인
+  2323, // 아이부자 카드(아이 용돈 앱, 하나카드 선불카드 약관)
+  2399, // 리브 NEXT카드(신청자격: 만 14~18세)
+  2917, // IBK BUDDY CHECK(외국인 실명확인증표 보유 외국인)
+  2920, // 커넥트 하나로 체크카드(외국인등록증 보유자)
+  2253, // SOHO 다사로이카드(개인사업자 전용)
+  2254, // SOHO 다사로이+카드(개인사업자 전용)
+  2366, // SOHO 다사로이OIL카드(개인사업자 전용)
+  2965, // LOCA Biz(개인사업자 대상)
+  2966, // LOCA Biz+(개인사업자 대상)
+  2481, // 신한 햇살론카드(서민금융진흥원 지원 대상 확정자)
+  2814, // 카카오뱅크 모임 체크카드(모임통장 계좌)
+  2456, // 토스뱅크 모임카드(모임 통장)
+  2530, // 총무 체크카드(모임 총무용)
 ]);
 
 export function isRestricted(entry: CatalogListing): boolean {
-  return RESTRICTED_IDS.has(entry.sourceId) || RESTRICTED.test(entry.name);
+  return SPECIAL_IDS.has(entry.sourceId) || SPECIAL.test(entry.name);
 }
 
-/**
- * 추천 계산에 아예 넣지 않는 카드(2026-11-25 사용자 결정): 나라사랑카드(군 장병), 국민행복·아이행복카드(정부 바우처), 청소년 카드, 선불카드,
- * 키즈카드(2026-11-29).
- * 새 카드 후보뿐 아니라 '내 카드로 담기'·'꼭 넣을 카드'·카드 비교의 '넣어서 지갑 다시 짜기'에서도 뺀다.
- * 전체 카드 목록·카드 상세에는 그대로 보인다
- */
-// 청소년: '\bteens?\b'라서 'My TeenS'·'Hi teen'은 걸리고 'SEVENTEEN'(위버스 카드)은 안 걸린다
-const NO_RECOMMEND = /(나라사랑|국민행복|아이행복|청소년|틴즈|틴업|\bteens?\b|선불|키즈|\bkids?\b)/i;
-/**
- * 이름으로는 안 걸리는 대상 한정 카드.
- * 청소년(만 12~18세 등) 전용: 원문 발급 대상 문구로 확인(RESTRICTED_IDS 주석 참고)
- * 키즈: 2323 아이부자 카드(하나은행 아이부자 앱의 아이 용돈 카드, 원문상 하나카드 선불카드 약관)
- */
-const NO_RECOMMEND_IDS = new Set([679, 680, 686, 2060, 2419, 2639, 2665, 2857, 2887, 2889, 3019, 2323]);
-export function isRecommendExcluded(sid: number): boolean {
+/** 특수상황 카드인지(카드 번호로). 새 카드로 추천·제안하지 않는다. 내 카드로 담은 건 계산한다 */
+export function isSpecialCard(sid: number): boolean {
   const e = catalogBySourceId.get(sid);
-  return !!e && (NO_RECOMMEND_IDS.has(sid) || NO_RECOMMEND.test(e.name));
+  return !!e && isRestricted(e);
 }
 
 const VERIFIED = (benefitStatus as { verified: Record<string, string> }).verified;
@@ -90,7 +96,7 @@ export function isVerified(entry: CatalogListing): boolean {
 export function issuableCards(opts: { includeUnverified?: boolean } = {}): CatalogListing[] {
   return catalogCards.filter(
     (e) =>
-      !isInfoInsufficient(e) && !isDiscontinued(e) && !isRestricted(e) && !isRecommendExcluded(e.sourceId) && (opts.includeUnverified || isVerified(e)),
+      !isInfoInsufficient(e) && !isDiscontinued(e) && !isRestricted(e) && (opts.includeUnverified || isVerified(e)),
   );
 }
 
